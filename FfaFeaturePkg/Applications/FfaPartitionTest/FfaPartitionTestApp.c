@@ -12,6 +12,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IndustryStandard/ArmFfaSvc.h>
 #include <IndustryStandard/ArmFfaBootInfo.h>
 #include <IndustryStandard/ArmFfaPartInfo.h>
+#include <IndustryStandard/ArmFfaNsResInfo.h>
 #include <Pi/PiMultiPhase.h>
 #include <Protocol/HardwareInterrupt.h>
 #include <Protocol/MmCommunication2.h>
@@ -260,8 +261,9 @@ FfaMiscGetPartitionInfoRegs (
   )
 {
   EFI_STATUS              Status = EFI_SUCCESS;
-  EFI_FFA_PART_INFO_DESC  FfaPartInfo;
+  EFI_FFA_PART_INFO_DESC_1_3_BETA0  FfaPartInfo;
   UINT32                  Count;
+  UINT32                  Size;
   UINTN                   Index;
   FFA_TEST_CONTEXT        *FfaTestContext;
   EFI_GUID                *GuidsOfInterest[] = {
@@ -289,10 +291,12 @@ FfaMiscGetPartitionInfoRegs (
     ZeroMem (&FfaPartInfo, sizeof (FfaPartInfo));
     Count = 1; // We expect only one partition info
     DEBUG ((DEBUG_INFO, "%a: Querying partition info for %g...\n", __func__, GuidsOfInterest[Index]));
-    Status = ArmFfaLibPartitionInfoGetRegs (GuidsOfInterest[Index], &Count, &FfaPartInfo);
+    Status = ArmFfaLibPartitionInfoGetRegsWithSize (GuidsOfInterest[Index], &FfaPartInfo, &Size, &Count);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "Failed to get FF-A partition info. Status: %r\n", Status));
+      UT_ASSERT_NOT_EFI_ERROR (Status);
     }
+    UT_ASSERT_TRUE (Count > 0);
 
     if (CompareGuid (GuidsOfInterest[Index], &gEfiMmCommunication2ProtocolGuid)) {
       if (EFI_ERROR (Status)) {
@@ -347,10 +351,10 @@ FfaMiscGetPartitionInfoRegs (
     DEBUG ((
       DEBUG_INFO,
       "\tSP Guid = %g.\n",
-      FfaPartInfo.PartitionUuid
+      FfaPartInfo.ProtocolUuid
       ));
     UT_ASSERT_MEM_EQUAL (
-      &FfaPartInfo.PartitionUuid,
+      &FfaPartInfo.ProtocolUuid,
       &gZeroGuid,
       sizeof (EFI_GUID)
       );
@@ -384,8 +388,13 @@ FfaMiscGetPartitionInfo (
     UT_ASSERT_NOT_EFI_ERROR (Status);
   }
 
+  if (Size < sizeof (EFI_FFA_PART_INFO_DESC)) {
+    DEBUG ((DEBUG_ERROR, "FF-A partition info size is too small.\n"));
+    UT_ASSERT_TRUE (FALSE);
+  }
+
   // Retrieve the partition information from the returned registers
-  CopyMem (&FfaPartInfo, (VOID *)PcdGet64 (PcdFfaRxBuffer), sizeof (EFI_FFA_PART_INFO_DESC));
+  CopyMem (&FfaPartInfo, (VOID *)PcdGet64 (PcdFfaRxBuffer), Size);
 
   DEBUG ((DEBUG_INFO, "Discovered FF-A test SP.\n"));
   DEBUG ((
@@ -1238,8 +1247,8 @@ FfaMiscTestFfaNsResInfoGet (
   VOID                           *RxBuffer;
   UINT64                         TxSize;
   UINT64                         RxSize;
-  FFA_RESOURCE_INFO_DESC_HEADER  *ResourceDescHeader;
-  FFA_ADDRESS_MAP_DESC           *AddressMapDescArray;
+  ARM_FFA_RESOURCE_INFO_DESC_HEADER  *ResourceDescHeader;
+  ARM_FFA_ADDRESS_MAP_DESC           *AddressMapDescArray;
   UINT32                         Index;
   UINTN                          Property1;
   UINTN                          Property2;
@@ -1257,7 +1266,7 @@ FfaMiscTestFfaNsResInfoGet (
   }
 
   // Invoke FFA_NS_RES_INFO_GET
-  Status = FfaNsResInfoGet (0, 0, &WrittenSize, &RemainingSize);
+  Status = ArmFfaLibFfaNsResInfoGet (0, 0, &WrittenSize, &RemainingSize);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "Error invoking FFA_NS_RES_INFO_GET (%r).\n", Status));
     UT_ASSERT_NOT_EFI_ERROR (Status);
@@ -1273,24 +1282,24 @@ FfaMiscTestFfaNsResInfoGet (
     UT_ASSERT_NOT_EFI_ERROR (Status);
   }
 
-  ResourceDescHeader  = (FFA_RESOURCE_INFO_DESC_HEADER *)RxBuffer;
-  AddressMapDescArray = (FFA_ADDRESS_MAP_DESC *)((UINT8 *)RxBuffer + sizeof (FFA_RESOURCE_INFO_DESC_HEADER));
+  ResourceDescHeader  = (ARM_FFA_RESOURCE_INFO_DESC_HEADER *)RxBuffer;
+  AddressMapDescArray = (ARM_FFA_ADDRESS_MAP_DESC *)((UINT8 *)RxBuffer + sizeof (ARM_FFA_RESOURCE_INFO_DESC_HEADER));
 
   DEBUG ((DEBUG_INFO, "Remaining Size: 0x%x\n", RemainingSize));
   DEBUG ((DEBUG_INFO, "Written Size: 0x%x\n", WrittenSize));
   DEBUG ((DEBUG_INFO, "\n"));
   DEBUG ((DEBUG_INFO, "Information:\n"));
-  DEBUG ((DEBUG_INFO, "  Size: 0x%x\n", ResourceDescHeader->AmdSize));
-  DEBUG ((DEBUG_INFO, "  Count: 0x%x\n", ResourceDescHeader->AmdCount));
-  DEBUG ((DEBUG_INFO, "  Offset: 0x%x\n", ResourceDescHeader->AmdOffset));
+  DEBUG ((DEBUG_INFO, "  Size: 0x%x\n", ResourceDescHeader->AddrMapDescSize));
+  DEBUG ((DEBUG_INFO, "  Count: 0x%x\n", ResourceDescHeader->AddrMapDescCount));
+  DEBUG ((DEBUG_INFO, "  Offset: 0x%x\n", ResourceDescHeader->AddrMapDescOffset));
   DEBUG ((DEBUG_INFO, "\n"));
 
-  for (Index = 0; Index < ResourceDescHeader->AmdCount; Index++) {
+  for (Index = 0; Index < ResourceDescHeader->AddrMapDescCount; Index++) {
     DEBUG ((DEBUG_INFO, "Address Map Descriptor: %d\n", Index));
     DEBUG ((DEBUG_INFO, "  Base Address: %lx\n", AddressMapDescArray[Index].BaseAddress));
     DEBUG ((DEBUG_INFO, "  Page Count: %x\n", AddressMapDescArray[Index].PageCount));
     DEBUG ((DEBUG_INFO, "  Permissions: %x\n", AddressMapDescArray[Index].Permissions));
-    DEBUG ((DEBUG_INFO, "  Endpoint ID: %x\n", AddressMapDescArray[Index].EndpointId));
+    DEBUG ((DEBUG_INFO, "  Component ID: %x\n", AddressMapDescArray[Index].ComponentId));
     DEBUG ((DEBUG_INFO, "  Flags: %x\n", AddressMapDescArray[Index].Flags));
   }
 

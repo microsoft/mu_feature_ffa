@@ -24,12 +24,6 @@ The repository is organized to host a variety of components, including:
 
 ### Software Components
 
-#### Libraries
-
-| Name | Description |
-|------|-------------|
-| ArmFfaLibEx | Provides FF-A resource information queries and notification management on top of ArmFfaLib. |
-
 ### Rust Crates for Services
 
 This section only lists the Rust crates available in _this_ repository. The external crates are not included.

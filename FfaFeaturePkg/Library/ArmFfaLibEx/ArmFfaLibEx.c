@@ -64,40 +64,6 @@ FfaGetResponseStatus (
 
 EFI_STATUS
 EFIAPI
-FfaNsResInfoGet (
-  IN UINT16   TargetId,
-  IN UINT64   Flags,
-  OUT UINT32  *WrittenSize,
-  OUT UINT32  *RemainingSize
-  )
-{
-  EFI_STATUS    Status;
-  ARM_FFA_ARGS  FfaArgs = { 0 };
-
-  if ((WrittenSize == NULL) || (RemainingSize == NULL)) {
-    DEBUG ((DEBUG_ERROR, "%a: Size output is NULL\n", __func__));
-    return EFI_INVALID_PARAMETER;
-  }
-
-  FfaArgs.Arg0 = ARM_FID_FFA_NS_RES_INFO_GET;
-  FfaArgs.Arg1 = TargetId;
-  FfaArgs.Arg2 = Flags;
-
-  ArmCallFfa (&FfaArgs);
-
-  Status = FfaGetResponseStatus (&FfaArgs);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  *WrittenSize   = (UINT32)((UINT64)FfaArgs.Arg2 >> 32);
-  *RemainingSize = (UINT32)FfaArgs.Arg2;
-
-  return EFI_SUCCESS;
-}
-
-EFI_STATUS
-EFIAPI
 FfaNotificationSet (
   IN UINT16  DestinationId,
   IN UINT64  Flags,
