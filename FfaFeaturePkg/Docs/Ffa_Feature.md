@@ -29,19 +29,19 @@ The repository is organized to host a variety of components, including:
 This section only lists the Rust crates available in _this_ repository. The external crates are not included.
 
 | Name | Description |
-|------|-------------|
+| - | - |
 | TestServiceLibRust | Rust implementation of the test service for secure partitions. |
 
 #### Secure Partitions
 
 | Name | Description |
-|------|-------------|
+| - | - |
 | MsSecurePartitionRust | Rust implementation of a secure partition for the FF-A framework. It currently supports `Inter-partition protocol` defined in [FF-A spec](https://developer.arm.com/documentation/den0077/latest) |
 
 #### Test Application
 
 | Name | Description |
-|------|-------------|
+| - | - |
 | FfaPartitionTest | A test application to cover fundamental secure services described above. |
 
 ### Platform Integration

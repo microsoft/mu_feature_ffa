@@ -260,13 +260,13 @@ FfaMiscGetPartitionInfoRegs (
   IN UNIT_TEST_CONTEXT  Context
   )
 {
-  EFI_STATUS              Status = EFI_SUCCESS;
+  EFI_STATUS                        Status = EFI_SUCCESS;
   EFI_FFA_PART_INFO_DESC_1_3_BETA0  FfaPartInfo;
-  UINT32                  Count;
-  UINT32                  Size;
-  UINTN                   Index;
-  FFA_TEST_CONTEXT        *FfaTestContext;
-  EFI_GUID                *GuidsOfInterest[] = {
+  UINT32                            Count;
+  UINT32                            Size;
+  UINTN                             Index;
+  FFA_TEST_CONTEXT                  *FfaTestContext;
+  EFI_GUID                          *GuidsOfInterest[] = {
     &gEfiMmCommunication2ProtocolGuid,
     &gEfiTestServiceFfaGuid,
     &gTpm2ServiceFfaGuid,
@@ -296,6 +296,7 @@ FfaMiscGetPartitionInfoRegs (
       DEBUG ((DEBUG_ERROR, "Failed to get FF-A partition info. Status: %r\n", Status));
       UT_ASSERT_NOT_EFI_ERROR (Status);
     }
+
     UT_ASSERT_TRUE (Count > 0);
 
     if (CompareGuid (GuidsOfInterest[Index], &gEfiMmCommunication2ProtocolGuid)) {
@@ -455,7 +456,7 @@ FfaMiscSetupNotifications (
 
   // Then register this test app to receive notifications from the Ffa test SP
   BindBitPos = 0x02;
-  Status = FfaNotificationBind (FfaTestContext->FfaTestServicePartId, 0, (1 << BindBitPos));
+  Status     = FfaNotificationBind (FfaTestContext->FfaTestServicePartId, 0, (1 << BindBitPos));
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "Unable to bind notification with FF-A Ffa test SP (%r).\n", Status));
     UT_ASSERT_NOT_EFI_ERROR (Status);
@@ -1239,19 +1240,19 @@ FfaMiscTestFfaNsResInfoGet (
   IN UNIT_TEST_CONTEXT  Context
   )
 {
-  EFI_STATUS                     Status;
-  FFA_TEST_CONTEXT               *FfaTestContext;
-  UINT32                         WrittenSize;
-  UINT32                         RemainingSize;
-  VOID                           *TxBuffer;
-  VOID                           *RxBuffer;
-  UINT64                         TxSize;
-  UINT64                         RxSize;
+  EFI_STATUS                         Status;
+  FFA_TEST_CONTEXT                   *FfaTestContext;
+  UINT32                             WrittenSize;
+  UINT32                             RemainingSize;
+  VOID                               *TxBuffer;
+  VOID                               *RxBuffer;
+  UINT64                             TxSize;
+  UINT64                             RxSize;
   ARM_FFA_RESOURCE_INFO_DESC_HEADER  *ResourceDescHeader;
   ARM_FFA_ADDRESS_MAP_DESC           *AddressMapDescArray;
-  UINT32                         Index;
-  UINTN                          Property1;
-  UINTN                          Property2;
+  UINT32                             Index;
+  UINTN                              Property1;
+  UINTN                              Property2;
 
   DEBUG ((DEBUG_INFO, "%a: enter...\n", __func__));
 
