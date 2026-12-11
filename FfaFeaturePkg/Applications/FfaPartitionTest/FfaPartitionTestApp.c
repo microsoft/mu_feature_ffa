@@ -12,6 +12,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IndustryStandard/ArmFfaSvc.h>
 #include <IndustryStandard/ArmFfaBootInfo.h>
 #include <IndustryStandard/ArmFfaPartInfo.h>
+#include <IndustryStandard/ArmFfaNsResInfo.h>
 #include <Pi/PiMultiPhase.h>
 #include <Protocol/HardwareInterrupt.h>
 #include <Protocol/MmCommunication2.h>
@@ -47,6 +48,8 @@ typedef struct {
   UINT16     FfaTpm2ServicePartId;
   UINT16     FfaNotificationServicePartId;
   UINTN      SriIndex;
+  VOID       *FfaPartInfoBuffer;
+  UINT32     FfaPartInfoSize;
 } FFA_TEST_CONTEXT;
 
 UINT16                           FfaPartId;
@@ -96,6 +99,72 @@ ApIrqInterruptHandler (
   mIsInterruptFired = TRUE;
 
   gInterrupt->EndOfInterrupt (gInterrupt, Source);
+}
+
+/**
+  Helper prerequisite function to prepare the FFA partition info buffer.
+
+  @retval  UNIT_TEST_PASSED                      Unit test case prerequisites
+                                                 are met.
+  @retval  UNIT_TEST_ERROR_PREREQUISITE_NOT_MET  Test case should be skipped.
+**/
+UNIT_TEST_STATUS
+EFIAPI
+PrepareFfaPartInfoBuffer (
+  IN UNIT_TEST_CONTEXT  Context
+  )
+{
+  UNIT_TEST_STATUS  utStatus = UNIT_TEST_RUNNING;
+  FFA_TEST_CONTEXT  *FfaTestContext;
+  EFI_STATUS        Status;
+
+  FfaTestContext = (FFA_TEST_CONTEXT *)Context;
+  if (FfaTestContext == NULL) {
+    DEBUG ((DEBUG_ERROR, "%a: FfaTestContext is NULL.\n", __func__));
+    UT_ASSERT_NOT_NULL (FfaTestContext);
+  }
+
+  if (FfaTestContext->FfaPartInfoBuffer != NULL) {
+    DEBUG ((DEBUG_ERROR, "%a: FFA partition info buffer already prepared, skipping test.\n", __func__));
+    utStatus = UNIT_TEST_ERROR_TEST_FAILED;
+  } else {
+    DEBUG ((DEBUG_INFO, "%a: Preparing FFA partition info buffer.\n", __func__));
+    // For simplicity, we will query the STMM partition info for the usage of this test.
+    Status = ArmFfaLibGetAllocatedPartitionInfo (&gEfiMmCommunication2ProtocolGuid, &FfaTestContext->FfaPartInfoBuffer, &FfaTestContext->FfaPartInfoSize);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "%a: Failed to get allocated partition info (%r).\n", __func__, Status));
+      utStatus = UNIT_TEST_ERROR_TEST_FAILED;
+    } else {
+      utStatus = UNIT_TEST_PASSED;
+    }
+  }
+
+  return utStatus;
+}
+
+/**
+  Helper prerequisite function to proceed with Inter-partition communication tests.
+
+  @retval  UNIT_TEST_PASSED                      Unit test case prerequisites
+                                                 are met.
+  @retval  UNIT_TEST_ERROR_PREREQUISITE_NOT_MET  Test case should be skipped.
+**/
+VOID
+EFIAPI
+CleanupFfaPartInfoBuffer (
+  IN UNIT_TEST_CONTEXT  Context
+  )
+{
+  FFA_TEST_CONTEXT  *FfaTestContext;
+
+  FfaTestContext = (FFA_TEST_CONTEXT *)Context;
+  if ((FfaTestContext != NULL) && (FfaTestContext->FfaPartInfoBuffer != NULL)) {
+    FreePool (FfaTestContext->FfaPartInfoBuffer);
+    FfaTestContext->FfaPartInfoBuffer = NULL;
+    FfaTestContext->FfaPartInfoSize   = 0;
+  }
+
+  return;
 }
 
 /**
@@ -260,9 +329,9 @@ FfaMiscGetPartitionInfoRegs (
   )
 {
   EFI_STATUS              Status = EFI_SUCCESS;
-  EFI_FFA_PART_INFO_DESC  FfaPartInfo;
-  ARM_SMC_ARGS            SmcArgs;
+  EFI_FFA_PART_INFO_DESC  *FfaPartInfo;
   UINT32                  Count;
+  UINT32                  Size;
   UINTN                   Index;
   FFA_TEST_CONTEXT        *FfaTestContext;
   EFI_GUID                *GuidsOfInterest[] = {
@@ -285,17 +354,20 @@ FfaMiscGetPartitionInfoRegs (
   // just try to retrieve the partition information of the STMM SP, Test SP and TPM
   // SP. The non-STMM SP availability will be checked in the next test case.
   //
+  FfaPartInfo = FfaTestContext->FfaPartInfoBuffer;
+  Size        = FfaTestContext->FfaPartInfoSize;
   for (Index = 0; Index < ARRAY_SIZE (GuidsOfInterest); Index++) {
     // Get the partition information of the STMM SP
-    ZeroMem (&SmcArgs, sizeof (SmcArgs));
+    ZeroMem (FfaPartInfo, Size);
     Count = 1; // We expect only one partition info
     DEBUG ((DEBUG_INFO, "%a: Querying partition info for %g...\n", __func__, GuidsOfInterest[Index]));
-    Status = FfaPartitionInfoGetRegs (GuidsOfInterest[Index], 0, NULL, &Count, (EFI_FFA_PART_INFO_DESC *)&SmcArgs.Arg3);
+    Status = ArmFfaLibPartitionInfoGetRegsWithSize (GuidsOfInterest[Index], FfaPartInfo, &Size, &Count);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "Failed to get FF-A partition info. Status: %r\n", Status));
-    } else {
-      CopyMem (&FfaPartInfo, &SmcArgs.Arg3, sizeof (EFI_FFA_PART_INFO_DESC));
+      UT_ASSERT_NOT_EFI_ERROR (Status);
     }
+
+    UT_ASSERT_TRUE (Count > 0);
 
     if (CompareGuid (GuidsOfInterest[Index], &gEfiMmCommunication2ProtocolGuid)) {
       if (EFI_ERROR (Status)) {
@@ -304,7 +376,7 @@ FfaMiscGetPartitionInfoRegs (
         UT_ASSERT_NOT_EFI_ERROR (Status);
       } else {
         FfaTestContext->IsMmCommunicationServiceAvailable = TRUE;
-        FfaTestContext->FfaMmCommunicationPartId          = FfaPartInfo.PartitionId;
+        FfaTestContext->FfaMmCommunicationPartId          = FfaPartInfo->PartitionId;
       }
     } else if (CompareGuid (GuidsOfInterest[Index], &gEfiTestServiceFfaGuid)) {
       if (EFI_ERROR (Status)) {
@@ -314,7 +386,7 @@ FfaMiscGetPartitionInfoRegs (
         continue;
       } else {
         FfaTestContext->IsTestServiceAvailable = TRUE;
-        FfaTestContext->FfaTestServicePartId   = FfaPartInfo.PartitionId;
+        FfaTestContext->FfaTestServicePartId   = FfaPartInfo->PartitionId;
       }
     } else if (CompareGuid (GuidsOfInterest[Index], &gTpm2ServiceFfaGuid)) {
       if (EFI_ERROR (Status)) {
@@ -324,7 +396,7 @@ FfaMiscGetPartitionInfoRegs (
         continue;
       } else {
         FfaTestContext->IsTpm2ServiceAvailable = TRUE;
-        FfaTestContext->FfaTpm2ServicePartId   = FfaPartInfo.PartitionId;
+        FfaTestContext->FfaTpm2ServicePartId   = FfaPartInfo->PartitionId;
       }
     } else if (CompareGuid (GuidsOfInterest[Index], &gEfiNotificationServiceFfaGuid)) {
       if (EFI_ERROR (Status)) {
@@ -334,7 +406,7 @@ FfaMiscGetPartitionInfoRegs (
         continue;
       } else {
         FfaTestContext->IsNotificationServiceAvailable = TRUE;
-        FfaTestContext->FfaNotificationServicePartId   = FfaPartInfo.PartitionId;
+        FfaTestContext->FfaNotificationServicePartId   = FfaPartInfo->PartitionId;
       }
     }
 
@@ -342,18 +414,18 @@ FfaMiscGetPartitionInfoRegs (
     DEBUG ((
       DEBUG_INFO,
       "\tID = 0x%lx, Execution contexts = %d, Properties = 0x%lx.\n",
-      FfaPartInfo.PartitionId,
-      FfaPartInfo.ExecContextCountOrProxyPartitionId,
-      FfaPartInfo.PartitionProps
+      FfaPartInfo->PartitionId,
+      FfaPartInfo->ExecContextCountOrProxyPartitionId,
+      FfaPartInfo->PartitionProps
       ));
 
     DEBUG ((
       DEBUG_INFO,
       "\tSP Guid = %g.\n",
-      FfaPartInfo.PartitionUuid
+      FfaPartInfo->PartitionUuid
       ));
     UT_ASSERT_MEM_EQUAL (
-      &FfaPartInfo.PartitionUuid,
+      FfaPartInfo->PartitionUuid,
       &gZeroGuid,
       sizeof (EFI_GUID)
       );
@@ -387,8 +459,16 @@ FfaMiscGetPartitionInfo (
     UT_ASSERT_NOT_EFI_ERROR (Status);
   }
 
+  if (Size < sizeof (EFI_FFA_PART_INFO_DESC)) {
+    DEBUG ((DEBUG_ERROR, "FF-A partition info size is too small.\n"));
+    UT_ASSERT_TRUE (FALSE);
+  } else {
+    // We can only consume the first sizeof (EFI_FFA_PART_INFO_DESC) bytes of the returned partition info.
+    Size = sizeof (EFI_FFA_PART_INFO_DESC);
+  }
+
   // Retrieve the partition information from the returned registers
-  CopyMem (&FfaPartInfo, (VOID *)PcdGet64 (PcdFfaRxBuffer), sizeof (EFI_FFA_PART_INFO_DESC));
+  CopyMem (&FfaPartInfo, (VOID *)PcdGet64 (PcdFfaRxBuffer), Size);
 
   DEBUG ((DEBUG_INFO, "Discovered FF-A test SP.\n"));
   DEBUG ((
@@ -449,7 +529,7 @@ FfaMiscSetupNotifications (
 
   // Then register this test app to receive notifications from the Ffa test SP
   BindBitPos = 0x02;
-  FfaNotificationBind (FfaTestContext->FfaTestServicePartId, 0, (1 << BindBitPos));
+  Status     = FfaNotificationBind (FfaTestContext->FfaTestServicePartId, 0, (1 << BindBitPos));
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "Unable to bind notification with FF-A Ffa test SP (%r).\n", Status));
     UT_ASSERT_NOT_EFI_ERROR (Status);
@@ -1233,19 +1313,19 @@ FfaMiscTestFfaNsResInfoGet (
   IN UNIT_TEST_CONTEXT  Context
   )
 {
-  EFI_STATUS                     Status;
-  FFA_TEST_CONTEXT               *FfaTestContext;
-  UINT32                         WrittenSize;
-  UINT32                         RemainingSize;
-  VOID                           *TxBuffer;
-  VOID                           *RxBuffer;
-  UINT64                         TxSize;
-  UINT64                         RxSize;
-  FFA_RESOURCE_INFO_DESC_HEADER  *ResourceDescHeader;
-  FFA_ADDRESS_MAP_DESC           *AddressMapDescArray;
-  UINT32                         Index;
-  UINTN                          Property1;
-  UINTN                          Property2;
+  EFI_STATUS                         Status;
+  FFA_TEST_CONTEXT                   *FfaTestContext;
+  UINT32                             WrittenSize;
+  UINT32                             RemainingSize;
+  VOID                               *TxBuffer;
+  VOID                               *RxBuffer;
+  UINT64                             TxSize;
+  UINT64                             RxSize;
+  ARM_FFA_RESOURCE_INFO_DESC_HEADER  *ResourceDescHeader;
+  ARM_FFA_ADDRESS_MAP_DESC           *AddressMapDescArray;
+  UINT32                             Index;
+  UINTN                              Property1;
+  UINTN                              Property2;
 
   DEBUG ((DEBUG_INFO, "%a: enter...\n", __func__));
 
@@ -1260,7 +1340,7 @@ FfaMiscTestFfaNsResInfoGet (
   }
 
   // Invoke FFA_NS_RES_INFO_GET
-  Status = FfaNsResInfoGet (0, 0, &WrittenSize, &RemainingSize);
+  Status = ArmFfaLibFfaNsResInfoGet (0, 0, &WrittenSize, &RemainingSize);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "Error invoking FFA_NS_RES_INFO_GET (%r).\n", Status));
     UT_ASSERT_NOT_EFI_ERROR (Status);
@@ -1276,24 +1356,24 @@ FfaMiscTestFfaNsResInfoGet (
     UT_ASSERT_NOT_EFI_ERROR (Status);
   }
 
-  ResourceDescHeader  = (FFA_RESOURCE_INFO_DESC_HEADER *)RxBuffer;
-  AddressMapDescArray = (FFA_ADDRESS_MAP_DESC *)((UINT8 *)RxBuffer + sizeof (FFA_RESOURCE_INFO_DESC_HEADER));
+  ResourceDescHeader  = (ARM_FFA_RESOURCE_INFO_DESC_HEADER *)RxBuffer;
+  AddressMapDescArray = (ARM_FFA_ADDRESS_MAP_DESC *)((UINT8 *)RxBuffer + sizeof (ARM_FFA_RESOURCE_INFO_DESC_HEADER));
 
   DEBUG ((DEBUG_INFO, "Remaining Size: 0x%x\n", RemainingSize));
   DEBUG ((DEBUG_INFO, "Written Size: 0x%x\n", WrittenSize));
   DEBUG ((DEBUG_INFO, "\n"));
   DEBUG ((DEBUG_INFO, "Information:\n"));
-  DEBUG ((DEBUG_INFO, "  Size: 0x%x\n", ResourceDescHeader->AmdSize));
-  DEBUG ((DEBUG_INFO, "  Count: 0x%x\n", ResourceDescHeader->AmdCount));
-  DEBUG ((DEBUG_INFO, "  Offset: 0x%x\n", ResourceDescHeader->AmdOffset));
+  DEBUG ((DEBUG_INFO, "  Size: 0x%x\n", ResourceDescHeader->AddrMapDescSize));
+  DEBUG ((DEBUG_INFO, "  Count: 0x%x\n", ResourceDescHeader->AddrMapDescCount));
+  DEBUG ((DEBUG_INFO, "  Offset: 0x%x\n", ResourceDescHeader->AddrMapDescOffset));
   DEBUG ((DEBUG_INFO, "\n"));
 
-  for (Index = 0; Index < ResourceDescHeader->AmdCount; Index++) {
+  for (Index = 0; Index < ResourceDescHeader->AddrMapDescCount; Index++) {
     DEBUG ((DEBUG_INFO, "Address Map Descriptor: %d\n", Index));
     DEBUG ((DEBUG_INFO, "  Base Address: %lx\n", AddressMapDescArray[Index].BaseAddress));
     DEBUG ((DEBUG_INFO, "  Page Count: %x\n", AddressMapDescArray[Index].PageCount));
     DEBUG ((DEBUG_INFO, "  Permissions: %x\n", AddressMapDescArray[Index].Permissions));
-    DEBUG ((DEBUG_INFO, "  Endpoint ID: %x\n", AddressMapDescArray[Index].EndpointId));
+    DEBUG ((DEBUG_INFO, "  Component ID: %x\n", AddressMapDescArray[Index].ComponentId));
     DEBUG ((DEBUG_INFO, "  Flags: %x\n", AddressMapDescArray[Index].Flags));
   }
 
@@ -1360,8 +1440,8 @@ FfaPartitionTestAppEntry (
              "Verify Partition Info via registers",
              "Ffa.Miscellaneous.VerifyPartitionInfoRegs",
              FfaMiscGetPartitionInfoRegs,
-             NULL,
-             NULL,
+             PrepareFfaPartInfoBuffer,
+             CleanupFfaPartInfoBuffer,
              &FfaTestContext
              );
   if (EFI_ERROR (Status)) {
