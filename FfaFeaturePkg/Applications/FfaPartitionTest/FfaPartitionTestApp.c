@@ -116,7 +116,7 @@ PrepareFfaPartInfoBuffer (
 {
   UNIT_TEST_STATUS  utStatus = UNIT_TEST_RUNNING;
   FFA_TEST_CONTEXT  *FfaTestContext;
-  EFI_STATUS  Status;
+  EFI_STATUS        Status;
 
   FfaTestContext = (FFA_TEST_CONTEXT *)Context;
   if (FfaTestContext == NULL) {
@@ -161,7 +161,7 @@ CleanupFfaPartInfoBuffer (
   if ((FfaTestContext != NULL) && (FfaTestContext->FfaPartInfoBuffer != NULL)) {
     FreePool (FfaTestContext->FfaPartInfoBuffer);
     FfaTestContext->FfaPartInfoBuffer = NULL;
-    FfaTestContext->FfaPartInfoSize = 0;
+    FfaTestContext->FfaPartInfoSize   = 0;
   }
 
   return;
@@ -328,13 +328,13 @@ FfaMiscGetPartitionInfoRegs (
   IN UNIT_TEST_CONTEXT  Context
   )
 {
-  EFI_STATUS                        Status = EFI_SUCCESS;
+  EFI_STATUS              Status = EFI_SUCCESS;
   EFI_FFA_PART_INFO_DESC  *FfaPartInfo;
-  UINT32                            Count;
-  UINT32                            Size;
-  UINTN                             Index;
-  FFA_TEST_CONTEXT                  *FfaTestContext;
-  EFI_GUID                          *GuidsOfInterest[] = {
+  UINT32                  Count;
+  UINT32                  Size;
+  UINTN                   Index;
+  FFA_TEST_CONTEXT        *FfaTestContext;
+  EFI_GUID                *GuidsOfInterest[] = {
     &gEfiMmCommunication2ProtocolGuid,
     &gEfiTestServiceFfaGuid,
     &gTpm2ServiceFfaGuid,
@@ -355,7 +355,7 @@ FfaMiscGetPartitionInfoRegs (
   // SP. The non-STMM SP availability will be checked in the next test case.
   //
   FfaPartInfo = FfaTestContext->FfaPartInfoBuffer;
-  Size = FfaTestContext->FfaPartInfoSize;
+  Size        = FfaTestContext->FfaPartInfoSize;
   for (Index = 0; Index < ARRAY_SIZE (GuidsOfInterest); Index++) {
     // Get the partition information of the STMM SP
     ZeroMem (FfaPartInfo, Size);
