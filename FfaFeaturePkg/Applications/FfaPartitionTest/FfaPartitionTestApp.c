@@ -129,7 +129,7 @@ PrepareFfaPartInfoBuffer (
     utStatus = UNIT_TEST_ERROR_TEST_FAILED;
   } else {
     DEBUG ((DEBUG_INFO, "%a: Preparing FFA partition info buffer.\n", __func__));
-    // For simplicty, we will query the STMM partition info for the usage of this test.
+    // For simplicity, we will query the STMM partition info for the usage of this test.
     Status = ArmFfaLibGetAllocatedPartitionInfo (&gEfiMmCommunication2ProtocolGuid, &FfaTestContext->FfaPartInfoBuffer, &FfaTestContext->FfaPartInfoSize);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "%a: Failed to get allocated partition info (%r).\n", __func__, Status));
