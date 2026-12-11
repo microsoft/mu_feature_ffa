@@ -10,7 +10,7 @@ manages. Secure partitions can be set to run at S-EL0 or S-EL1 with S-EL1 provid
 ## Secure Partitions Implementation
 
 The QEMU Arm Virt platform packages Standalone MM (`stmm`) and the Rust services partition (`mssp-rust`) into TF-A's
-Firmware Image Package (FIP). The previous C `MsSecurePartition` and its service libraries are no longer provided.
+Firmware Image Package (FIP).
 
 The following are the steps needed to create a secure partition:
 
